@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pool Riviera Maya - Investor Dashboard</title>
+    <!-- External Libraries -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        .animate-in { animation-duration: 0.5s; animation-fill-mode: both; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { transform: translateY(24px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes zoomIn { from { transform: scale(0.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .fade-in { animation-name: fadeIn; }
+        .slide-up { animation-name: slideUp; }
+        .zoom-in { animation-name: zoomIn; }
+        
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .card-shadow {
+            box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.05), 0 2px 8px -2px rgba(15, 23, 42, 0.03);
+        }
+        
+        /* Smooth transitions for interactive elements */
+        .interactive-scale:active { transform: scale(0.97); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useRef, useEffect } = React;
+
+        // --- CONSTANTS ---
+        const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        const YEARS = [2024, 2023, 2022];
+
+        // --- COMPONENTS ---
+
+        const Header = ({ onProfileClick }) => (
+            <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-slate-100 px-6 py-4 flex justify-between items-center">
+                <div className="flex flex-col">
+                    <h1 className="text-xl font-[900] text-slate-900 tracking-tighter">Pool Riviera Maya</h1>
+                    <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Unidad #204-B • Inversionista</span>
+                </div>
+                <button onClick={onProfileClick} className="interactive-scale relative">
+                    <div className="w-10 h-10 rounded-full border-2 border-white shadow-sm overflow-hidden ring-2 ring-slate-100">
+                        <img src="https://picsum.photos/seed/riviera/100/100" alt="User" className="w-full h-full object-cover" />
+                    </div>
+                    <div className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-[2.5px] border-white rounded-full"></div>
+                </button>
+            </header>
+        );
+
+        const BalanceView = () => {
+            const [viewMode, setViewMode] = useState('Mes');
+            const [selectedMonth, setSelectedMonth] = useState('Diciembre');
+            const [selectedYear, setSelectedYear] = useState(2024);
+            const [hoverIndex, setHoverIndex] = useState(null);
+            const svgRef = useRef(null);
+
+            // Financial logic: High season multipliers for Dec, Jan, Feb, Mar
+            const data = useMemo(() => {
+                const monthIdx = MONTHS.indexOf(selectedMonth);
+                const seasonality = [1.25, 1.20, 1.15, 1.10, 0.85, 0.70, 0.75, 0.80, 0.60, 0.65, 0.90, 1.45][monthIdx];
+                
+                if (viewMode === 'Año') {
+                    const points = [1.25, 1.20, 1.15, 1.10, 0.85, 0.70, 0.75, 0.80, 0.60, 0.65, 0.90, 1.45].map(s => 
+                        (42000 + (Math.sin(s * 10) * 3000)) * s
+                    );
+                    return { 
+                        points, labels: MONTHS, 
+                        displayLabels: ['Ene', 'Mar', 'May', 'Jul', 'Sep', 'Nov'],
+                        total: points.reduce((a, b) => a + b, 0), capRate: 9.8 
+                    };
+                } else {
+                    const points = Array.from({ length: 30 }, (_, i) => {
+                        const isWeekend = (i + 1) % 7 === 0 || (i + 1) % 7 === 6;
+                        return (2400 + (Math.sin(i) * 400)) * seasonality * (isWeekend ? 1.3 : 1.0);
+                    });
+                    return { 
+                        points, labels: Array.from({ length: 30 }, (_, i) => `Día ${i + 1}`),
+                        displayLabels: ['1', '5', '10', '15', '20', '25', '30'],
+                        total: points.reduce((a, b) => a + b, 0), capRate: 10.4 
+                    };
+                }
+            }, [viewMode, selectedMonth, selectedYear]);
+
+            const graph = useMemo(() => {
+                const max = Math.max(...data.points) * 1.15;
+                const width = 400;
+                const height = 100;
+                const stepX = width / (data.points.length - 1);
+                const path = data.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${i * stepX},${height - (p / max * height)}`).join(' ');
+                return { path, areaPath: `${path} V${height} H0 Z`, stepX, max };
+            }, [data]);
+
+            const handleInteraction = (e) => {
+                if (!svgRef.current) return;
+                const rect = svgRef.current.getBoundingClientRect();
+                const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+                const x = clientX - rect.left;
+                const idx = Math.max(0, Math.min(data.points.length - 1, Math.round((x / rect.width) * (data.points.length - 1))));
+                setHoverIndex(idx);
+            };
+
+            const activeIdx = hoverIndex !== null ? hoverIndex : data.points.length - 1;
+
+            return (
+                <div className="space-y-6 animate-in fade-in">
+                    {/* View Switcher */}
+                    <div className="bg-slate-200/50 p-1.5 rounded-2xl flex shadow-inner">
+                        {['Año', 'Mes'].map(m => (
+                            <button key={m} onClick={() => {setViewMode(m); setHoverIndex(null);}} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${viewMode === m ? 'bg-white shadow-sm text-slate-900' : 'text-slate-400'}`}>{m}</button>
+                        ))}
+                    </div>
+
+                    {/* Main Chart Card */}
+                    <div className="bg-white p-7 rounded-[36px] border border-slate-100 card-shadow">
+                        <div className="mb-8">
+                            <span className="text-[10px] font-black text-emerald-500 uppercase tracking-[0.2em] mb-1.5 block">Ingresos Generados</span>
+                            <div className="flex items-baseline justify-between">
+                                <h2 className="text-3xl font-[900] text-slate-900 tracking-tighter">
+                                    ${data.points[activeIdx].toLocaleString('es-MX', {minimumFractionDigits: 2})}
+                                </h2>
+                                <span className="text-[11px] font-black text-slate-400 uppercase tracking-widest bg-slate-50 px-2 py-1 rounded-lg">
+                                    {data.labels[activeIdx]}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div 
+                            className="h-44 w-full relative touch-none cursor-crosshair" 
+                            onMouseMove={handleInteraction} 
+                            onTouchMove={handleInteraction} 
+                            onMouseLeave={() => setHoverIndex(null)}
+                        >
+                            <svg ref={svgRef} viewBox="0 0 400 100" className="w-full h-full overflow-visible">
+                                <defs>
+                                    <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stopColor="#10b981" stopOpacity="0.25"/>
+                                        <stop offset="100%" stopColor="#10b981" stopOpacity="0"/>
+                                    </linearGradient>
+                                </defs>
+                                <path d={graph.areaPath} fill="url(#chartGrad)" className="transition-all duration-300" />
+                                <path d={graph.path} fill="none" stroke="#10b981" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" className="transition-all duration-300" />
+                                
+                                <line 
+                                    x1={activeIdx * graph.stepX} y1="0" 
+                                    x2={activeIdx * graph.stepX} y2="100" 
+                                    stroke="#e2e8f0" strokeWidth="1.5" strokeDasharray="5" 
+                                />
+                                <circle 
+                                    cx={activeIdx * graph.stepX} 
+                                    cy={100 - (data.points[activeIdx] / graph.max * 100)} 
+                                    r="6" fill="#10b981" stroke="white" strokeWidth="3" 
+                                    className="transition-all duration-150"
+                                />
+                            </svg>
+                        </div>
+                        <div className="flex justify-between mt-5 border-t border-slate-50 pt-4">
+                            {data.displayLabels.map(l => <span key={l} className="text-[10px] font-black text-slate-300 uppercase tracking-tighter">{l}</span>)}
+                        </div>
+                    </div>
+
+                    {/* Summary Widgets */}
+                    <div className="grid grid-cols-2 gap-4">
+                        <div className="bg-slate-900 p-6 rounded-[32px] text-white shadow-2xl relative overflow-hidden group">
+                            <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/10 rounded-full blur-2xl -mr-12 -mt-12 group-hover:bg-emerald-500/20 transition-all"></div>
+                            <p className="text-[10px] font-bold text-slate-500 uppercase mb-1.5 tracking-widest">Total Acumulado</p>
+                            <p className="text-2xl font-[900] tracking-tighter">${data.total.toLocaleString('es-MX', {maximumFractionDigits: 0})}</p>
+                            <div className="flex items-center space-x-1 mt-2">
+                                <svg className="w-3 h-3 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" strokeWidth={3} /></svg>
+                                <span className="text-[10px] font-bold text-emerald-400">+12.4% vs 2023</span>
+                            </div>
+                        </div>
+                        <div className="bg-white p-6 rounded-[32px] border border-slate-100 card-shadow flex flex-col justify-center">
+                            <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5 tracking-widest">Cap Rate Est.</p>
+                            <p className="text-2xl font-[900] text-slate-900 tracking-tighter">{data.capRate}%</p>
+                            <p className="text-[10px] text-slate-400 font-medium mt-1 uppercase">Proyección Neta</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const OccupancyView = () => {
+            const [selectedMonth, setSelectedMonth] = useState('Diciembre');
+            const [selectedYear, setSelectedYear] = useState(2024);
+            const [selectedDay, setSelectedDay] = useState(null);
+            const [menus, setMenus] = useState({ month: false, year: false });
+
+            // Generate realistic occupancy data
+            const monthData = useMemo(() => {
+                const monthIdx = MONTHS.indexOf(selectedMonth);
+                // Seasonality factor (High season = higher occupancy)
+                const sFactor = [0.85, 0.88, 0.82, 0.75, 0.55, 0.50, 0.65, 0.60, 0.45, 0.55, 0.75, 0.94][monthIdx];
+                const days = selectedMonth === 'Febrero' ? 28 : (['Abril','Junio','Septiembre','Noviembre'].includes(selectedMonth) ? 30 : 31);
+                
+                return Array.from({ length: days }, (_, i) => {
+                    const seed = (i + monthIdx + selectedYear) % 100;
+                    const isOccupied = (seed / 100) < sFactor;
+                    return {
+                        day: i + 1,
+                        isOccupied,
+                        income: isOccupied ? (2800 + (Math.sin(i) * 500)) * sFactor : 0,
+                        cost: isOccupied ? 450 + (Math.random() * 100) : 0
+                    };
+                });
+            }, [selectedMonth, selectedYear]);
+
+            const stats = useMemo(() => {
+                const occupied = monthData.filter(d => d.isOccupied).length;
+                return { 
+                    perc: Math.round((occupied / monthData.length) * 100),
+                    occupied,
+                    available: monthData.length - occupied
+                };
+            }, [monthData]);
+
+            return (
+                <div className="space-y-6 animate-in slide-up">
+                    {/* Circle Progress Section */}
+                    <div className="bg-white p-8 rounded-[40px] border border-slate-100 card-shadow flex flex-col items-center">
+                        <div className="relative w-40 h-40 mb-6">
+                            <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="#f8fafc" strokeWidth="10" />
+                                <circle 
+                                    cx="50" cy="50" r="42" 
+                                    fill="none" stroke="#0f172a" 
+                                    strokeWidth="10" 
+                                    strokeDasharray="263.89" 
+                                    strokeDashoffset={263.89 * (1 - stats.perc/100)} 
+                                    strokeLinecap="round" 
+                                    className="transition-all duration-1000 ease-in-out"
+                                />
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center">
+                                <span className="text-4xl font-[900] tracking-tighter text-slate-900">{stats.perc}%</span>
+                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Ocupación</span>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-4 w-full">
+                            <div className="text-center p-4 bg-slate-50 rounded-3xl">
+                                <p className="text-xl font-black text-slate-900">{stats.occupied}</p>
+                                <p className="text-[10px] text-slate-400 font-black uppercase tracking-tighter">Noches Ocupadas</p>
+                            </div>
+                            <div className="text-center p-4 bg-slate-50 rounded-3xl">
+                                <p className="text-xl font-black text-slate-900">{stats.available}</p>
+                                <p className="text-[10px] text-slate-400 font-black uppercase tracking-tighter">Días Disponibles</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Availability Map Section */}
+                    <div className="bg-white p-7 rounded-[40px] border border-slate-100 card-shadow">
+                        <div className="flex justify-between items-center mb-8">
+                            <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight">Mapa de Disponibilidad</h3>
+                            <div className="flex space-x-2">
+                                <div className="relative">
+                                    <button 
+                                        onClick={() => setMenus({month: false, year: !menus.year})} 
+                                        className="bg-slate-100 px-4 py-2 rounded-xl text-[10px] font-black uppercase flex items-center space-x-2 active:bg-slate-200 transition-colors"
+                                    >
+                                        <span>{selectedYear}</span>
+                                        <svg className={`w-3 h-3 transition-transform ${menus.year ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M19 9l-7 7-7-7" strokeWidth={3}/></svg>
+                                    </button>
+                                    {menus.year && (
+                                        <div className="absolute top-full right-0 mt-2 bg-white border border-slate-100 rounded-2xl shadow-2xl z-[70] overflow-hidden min-w-[100px] animate-in zoom-in">
+                                            {YEARS.map(y => (
+                                                <button key={y} onClick={()=>{setSelectedYear(y); setMenus({...menus, year:false}); setSelectedDay(null);}} className="block w-full text-left px-5 py-3 text-[11px] font-bold hover:bg-slate-50 border-b last:border-0 border-slate-50">{y}</button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                                <div className="relative">
+                                    <button 
+                                        onClick={() => setMenus({year: false, month: !menus.month})} 
+                                        className="bg-slate-100 px-4 py-2 rounded-xl text-[10px] font-black uppercase flex items-center space-x-2 active:bg-slate-200 transition-colors"
+                                    >
+                                        <span>{selectedMonth}</span>
+                                        <svg className={`w-3 h-3 transition-transform ${menus.month ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M19 9l-7 7-7-7" strokeWidth={3}/></svg>
+                                    </button>
+                                    {menus.month && (
+                                        <div className="absolute top-full right-0 mt-2 bg-white border border-slate-100 rounded-2xl shadow-2xl z-[70] max-h-56 overflow-y-auto min-w-[140px] animate-in zoom-in">
+                                            {MONTHS.map(m => (
+                                                <button key={m} onClick={()=>{setSelectedMonth(m); setMenus({...menus, month:false}); setSelectedDay(null);}} className="block w-full text-left px-5 py-3 text-[11px] font-bold hover:bg-slate-50 border-b last:border-0 border-slate-50">{m}</button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-7 gap-2">
+                            {monthData.map((d, i) => (
+                                <button 
+                                    key={i} 
+                                    onClick={() => setSelectedDay(d)} 
+                                    className={`h-11 rounded-2xl text-[11px] font-black transition-all flex items-center justify-center interactive-scale ${
+                                        d.isOccupied 
+                                            ? (selectedDay?.day === d.day ? 'bg-emerald-500 text-white shadow-lg ring-4 ring-emerald-100' : 'bg-slate-900 text-white') 
+                                            : (selectedDay?.day === d.day ? 'bg-slate-200 text-slate-600 ring-4 ring-slate-100' : 'bg-white border-2 border-slate-100 text-slate-300')
+                                    }`}
+                                >
+                                    {d.day}
+                                </button>
+                            ))}
+                        </div>
+
+                        {selectedDay ? (
+                            <div className="mt-8 p-6 bg-slate-50 rounded-[32px] border border-slate-100 animate-in zoom-in relative">
+                                <button onClick={() => setSelectedDay(null)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600">
+                                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M6 18L18 6M6 6l12 12" strokeWidth={2.5}/></svg>
+                                </button>
+                                <div className="flex flex-col space-y-4">
+                                    <div className="flex items-center space-x-3">
+                                        <span className="text-sm font-black text-slate-900">{selectedDay.day} de {selectedMonth}</span>
+                                        <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${selectedDay.isOccupied ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-200 text-slate-500'}`}>
+                                            {selectedDay.isOccupied ? 'Ocupado' : 'Disponible'}
+                                        </span>
+                                    </div>
+                                    {selectedDay.isOccupied ? (
+                                        <div className="grid grid-cols-2 gap-4 pt-2">
+                                            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
+                                                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Ingreso Bruto</p>
+                                                <p className="text-lg font-black text-slate-900">${selectedDay.income.toLocaleString('es-MX', {maximumFractionDigits:0})}</p>
+                                            </div>
+                                            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
+                                                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Utilidad Neta</p>
+                                                <p className="text-lg font-black text-emerald-500">${(selectedDay.income - selectedDay.cost).toLocaleString('es-MX', {maximumFractionDigits:0})}</p>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <p className="text-[11px] text-slate-400 font-medium italic py-2">Esta fecha se encuentra habilitada para reserva inmediata o mantenimiento programado.</p>
+                                    )}
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="mt-8 p-10 border-2 border-dashed border-slate-100 rounded-[32px] flex flex-col items-center justify-center space-y-2 opacity-60">
+                                <svg className="w-8 h-8 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" strokeWidth={1.5}/></svg>
+                                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Toca un día para ver detalles</p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        const FiscalView = () => (
+            <div className="space-y-6 animate-in slide-up">
+                {/* Fiscal Card */}
+                <div className="bg-slate-900 p-8 rounded-[40px] text-white shadow-2xl relative overflow-hidden group">
+                    <div className="absolute bottom-0 right-0 w-48 h-48 bg-emerald-500/10 rounded-full blur-[60px] -mr-20 -mb-20"></div>
+                    <div className="relative z-10">
+                        <h2 className="text-xl font-black mb-1.5 tracking-tight">Estatus Fiscal</h2>
+                        <p className="text-slate-400 text-[10px] uppercase font-bold tracking-[0.2em] mb-6">Regimen: Arrendamiento • SAT ID: #2910-X</p>
+                        
+                        <div className="flex items-center space-x-3 bg-emerald-500/20 px-4 py-2.5 rounded-2xl border border-emerald-500/30 inline-flex">
+                            <div className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></div>
+                            <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">Opinión Positiva (32-D)</span>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Invoices List */}
+                <div className="bg-white rounded-[40px] border border-slate-100 overflow-hidden card-shadow">
+                    <div className="px-8 py-6 border-b border-slate-50 flex justify-between items-center">
+                        <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight">CFDI Recientes</h3>
+                        <button className="text-[10px] font-black text-emerald-500 uppercase tracking-widest">Descargar Todo</button>
+                    </div>
+                    <div className="divide-y divide-slate-50">
+                        {[
+                            {m: 'Diciembre', f: 'A-2291', t: '$48,900', d: '12/12/2024'},
+                            {m: 'Noviembre', f: 'A-2184', t: '$41,200', d: '15/11/2024'},
+                            {m: 'Octubre', f: 'A-2055', t: '$39,800', d: '14/10/2024'},
+                            {m: 'Septiembre', f: 'A-1942', t: '$32,500', d: '10/09/2024'}
+                        ].map((inv, i) => (
+                            <div key={i} className="px-8 py-5 flex items-center justify-between group hover:bg-slate-50 transition-colors">
+                                <div className="space-y-0.5">
+                                    <p className="text-xs font-black text-slate-900">{inv.m} 2024</p>
+                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">Folio {inv.f} • {inv.d}</p>
+                                </div>
+                                <div className="flex space-x-2">
+                                    <button className="w-10 h-10 bg-slate-100 text-slate-900 rounded-xl flex items-center justify-center hover:bg-slate-900 hover:text-white transition-all interactive-scale">
+                                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" strokeWidth={2}/></svg>
+                                    </button>
+                                    <button className="w-10 h-10 bg-slate-100 text-slate-900 rounded-xl flex items-center justify-center hover:bg-slate-900 hover:text-white transition-all interactive-scale">
+                                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" strokeWidth={2}/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+        );
+
+        const App = () => {
+            const [isLoggedIn, setIsLoggedIn] = useState(false);
+            const [activeTab, setActiveTab] = useState('Balance');
+            const [showProfile, setShowProfile] = useState(false);
+
+            if (!isLoggedIn) {
+                return (
+                    <div className="max-w-md mx-auto min-h-screen bg-white flex flex-col justify-center px-12 relative overflow-hidden">
+                        <div className="relative z-10 space-y-10 animate-in zoom-in">
+                            <div className="space-y-2">
+                                <h1 className="text-5xl font-[900] text-slate-900 tracking-tighter leading-[0.9]">Pool<br/>Riviera<br/>Maya.</h1>
+                                <div className="w-16 h-2 bg-emerald-500 rounded-full ml-1"></div>
+                            </div>
+                            <div className="space-y-4">
+                                <div className="space-y-1">
+                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Acceso Inversionista</p>
+                                    <input type="email" placeholder="Email" className="w-full bg-slate-50 border-2 border-transparent rounded-3xl py-5 px-7 text-sm focus:bg-white focus:border-emerald-500 outline-none transition-all shadow-inner" />
+                                </div>
+                                <input type="password" placeholder="Contraseña" className="w-full bg-slate-50 border-2 border-transparent rounded-3xl py-5 px-7 text-sm focus:bg-white focus:border-emerald-500 outline-none transition-all shadow-inner" />
+                                <button onClick={() => setIsLoggedIn(true)} className="w-full py-5 bg-slate-900 text-white rounded-[28px] font-black shadow-2xl shadow-slate-900/20 active:scale-[0.98] transition-all tracking-widest text-xs mt-4">INGRESAR AL DASHBOARD</button>
+                            </div>
+                            <p className="text-center text-[11px] text-slate-400 font-medium">¿Olvidaste tu acceso? Contacta a soporte.</p>
+                        </div>
+                        <div className="fixed -top-32 -left-32 w-96 h-96 bg-emerald-50 rounded-full blur-[100px] opacity-40"></div>
+                        <div className="fixed -bottom-32 -right-32 w-96 h-96 bg-blue-50 rounded-full blur-[100px] opacity-40"></div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="max-w-md mx-auto min-h-screen bg-slate-50 flex flex-col relative pb-32 shadow-2xl">
+                    <Header onProfileClick={() => setShowProfile(true)} />
+                    
+                    <main className="flex-1 px-6 pt-6 pb-10">
+                        {/* Tab Switcher */}
+                        <nav className="flex bg-slate-200/50 p-1.5 rounded-2xl mb-8 shadow-inner">
+                            {['Balance', 'Ocupación', 'Fiscal'].map(t => (
+                                <button 
+                                    key={t} 
+                                    onClick={() => setActiveTab(t)} 
+                                    className={`flex-1 py-3 rounded-xl text-[10px] font-[900] uppercase tracking-[0.15em] transition-all ${activeTab === t ? 'bg-slate-900 text-white shadow-xl' : 'text-slate-400 hover:text-slate-500'}`}
+                                >
+                                    {t}
+                                </button>
+                            ))}
+                        </nav>
+
+                        {/* Views */}
+                        <div className="relative">
+                            {activeTab === 'Balance' && <BalanceView />}
+                            {activeTab === 'Ocupación' && <OccupancyView />}
+                            {activeTab === 'Fiscal' && <FiscalView />}
+                        </div>
+                    </main>
+
+                    {/* Bottom Fixed Navigation Bar */}
+                    <footer className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white/90 backdrop-blur-2xl border-t border-slate-100 px-8 py-5 flex justify-between items-center z-[80] shadow-[0_-10px_30px_rgba(0,0,0,0.03)]">
+                        {['Balance', 'Ocupación', 'Fiscal'].map(t => (
+                            <button key={t} onClick={() => setActiveTab(t)} className={`flex flex-col items-center group transition-all`}>
+                                <div className={`h-1.5 rounded-full mb-2 transition-all duration-300 ${activeTab === t ? 'bg-emerald-500 w-6' : 'bg-transparent w-0'}`}></div>
+                                <span className={`text-[10px] font-black uppercase tracking-widest transition-colors ${activeTab === t ? 'text-slate-900' : 'text-slate-300 group-hover:text-slate-400'}`}>{t}</span>
+                            </button>
+                        ))}
+                    </footer>
+
+                    {/* Profile & Settings Drawer */}
+                    {showProfile && (
+                        <div className="fixed inset-0 z-[120] flex items-end justify-center animate-in fade-in">
+                            <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => setShowProfile(false)}></div>
+                            <div className="relative bg-white w-full rounded-t-[48px] p-10 text-center animate-in slide-up max-w-md">
+                                <div className="w-12 h-1.5 bg-slate-100 rounded-full mx-auto mb-8"></div>
+                                <div className="w-28 h-28 rounded-full mx-auto mb-6 border-4 border-slate-50 overflow-hidden shadow-2xl p-1 bg-white">
+                                    <img src="https://picsum.photos/seed/riviera/200/200" className="w-full h-full object-cover rounded-full" />
+                                </div>
+                                <h2 className="text-2xl font-[900] text-slate-900">Juan Carlos Pérez</h2>
+                                <p className="text-slate-400 text-[10px] font-black uppercase tracking-[0.2em] mb-10">Socio Inversionista Elite</p>
+                                
+                                <div className="space-y-3 mb-8">
+                                    <button className="w-full py-5 bg-slate-50 rounded-3xl text-xs font-black text-slate-900 uppercase tracking-widest">Configuración de Cuenta</button>
+                                    <button className="w-full py-5 bg-slate-50 rounded-3xl text-xs font-black text-slate-900 uppercase tracking-widest">Ayuda y Soporte</button>
+                                </div>
+
+                                <button onClick={() => {setIsLoggedIn(false); setShowProfile(false);}} className="w-full py-5 bg-rose-50 text-rose-600 rounded-3xl font-black uppercase tracking-widest text-xs active:scale-95 transition-all">Cerrar Sesión</button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
